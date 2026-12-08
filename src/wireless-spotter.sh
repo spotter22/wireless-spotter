@@ -1,6 +1,8 @@
 #!/bin/bash
 
 #export debug=1
+{ _print_verbose(){ [ "${debug}" = "1" ] && echo -e "${@}"; }; } 2>/dev/null
+_print_message(){ [ "${debug}" = "1" ] || echo -e "${@}"; }
 #export mdebug=1
 _spotter_main_usage(){
 	cat <<EOF
@@ -142,6 +144,36 @@ _spotter_main_colors(){
 	colopb='\033[1;96m'
 }
 
+_spotter_main_fetchupdate(){
+	local result url
+	url[0]="https://raw.githubusercontent.com/spotter22/wireless-spotter/refs/heads/main/LATEST"
+	url[1]="https://github.com/spotter22/wireless-spotter/releases/download/LATEST/LATEST"
+	mkdir -p "${spotter_root}"
+
+	result=$(curl -sL "${url[0]}" 2>/dev/null)
+	[ -n "${result}" ] || { _print_verbose "_spotter_main_fetchupdate: error main fetch update failed"; result=$(curl -sL "${url[1]}" 2>/dev/null); }
+	[ -n "${result}" ] || { _print_verbose "_spotter_main_fetchupdate: error sub fetch update failed"; echo -n>"${spotter_root}/.latest"; return 1; }
+	[ "${result}" != "${version}" ] || { _print_verbose "_spotter_main_fetchupdate: running latest version (ret: ${result}=${version})."; echo -n>"${spotter_root}/.latest"; return 1; }
+	echo "${result}" >"${spotter_root}/.latest"
+	_spotter_main_applyupdate && return 0 || return ${?}
+}
+
+_spotter_main_applyupdate(){
+	local var file url e
+	[ -s "${spotter_root}/.latest" ] || return 1
+	var=$(cat "${spotter_root}/.latest")
+	file="wireless-spotter-${var}.tar.gz"
+	url="https://github.com/spotter22/wireless-spotter/releases/download/${var}/${file}"
+	mkdir -p "${spotter_root}/tmp/updates" "${spotter_root}/tmp/install"
+
+	[ -s "${spotter_root}/tmp/updates/${file}" ] || { curl -sL "${url}" -o "${spotter_root}/tmp/updates/${file}" || { e=${?}; _print_verbose "_spotter_main_applyupdate: error fetching update failed: ${url} (ret: ${e})."; rm -f "${spotter_root}/tmp/updates/${file}" 2>/dev/null; return ${e}; }; }
+	tar --overwrite -xf "${spotter_root}/tmp/updates/${file}" -C "${spotter_root}/tmp/install" || { e=${?}; _print_verbose "_spotter_main_applyupdate: error extracting update failed: ${spotter_root}/tmp/updates/${file} (ret: ${e}).";  return ${e}; }
+	current_dir="${spotter_root}/tmp/install"
+	cd "${current_dir}"
+	./install.sh --install
+	_print_verbose "_spotter_main_applyupdate: updating succeed: ${version}(${commit})=>${var}"
+}
+
 _spotter_main_config(){
 	local version commit mode option src err x p
 	[ -n "${spotter_root}" ] && { readonly spotter_root="${spotter_root}"; } || { readonly spotter_root=~/wspot-root; }; mkdir -p "${spotter_root}/tmp" || return ${?}
@@ -179,17 +211,19 @@ _spotter_main_config(){
 		_sprint_message "Error, running with sudo is not allowed."
 		return 1
 	elif [ "${mode}" = "update" ]; then
-		${src}/modules/updater.sh --install-latest || return ${?}
-		return 0
-	elif [ -x "${src}/modules/updater.sh" ]; then
-		${src}/modules/updater.sh --update-install
-		[ -s "${spotter_root}/updates/state" ] && { echo -n>"${spotter_root}/updates/state"; return 0; }
+		_spotter_main_fetchupdate
+		return ${?}
 	fi
 
 	# logs
 	echo -e "\n\n\n$(date)" >>"${spotter_root}/tmp/wspot.log"
 	_print_verbose(){ echo "${@}" >>"${spotter_root}/tmp/wspot.log"; }
 	readonly -f _print_verbose
+	# silent update relies on _print_verbose
+	kill -9 $(cat "${spotter_root}/tmp/updates/state" 2>/dev/null) 2>/dev/null
+	mkdir -p "${spotter_root}/tmp/updates/"
+	_spotter_main_fetchupdate &
+	echo "${!}" >"${spotter_root}/tmp/updates/state"
 
 	_sprint_message "Loading modules.."
 	source "${src}/modules/connection-status.sh" || return ${?}
@@ -214,10 +248,8 @@ _spotter_main_config(){
 	elif [ "${mode}" = "advance" ]; then
 		_spotter_main_optadvance "${option}"
 	fi
-			[ -s "${spotter_root}/tmp/reporter.pid" ] && kill -9 "$(cat "${spotter_root}/tmp/reporter.pid")" 2>/dev/null
-			nohup "${src}/modules/reporter.sh" &>>"${spotter_root}/tmp/reporter.log" &
-			echo ${!}>"${spotter_root}/tmp/reporter.pid"; disown
-			return 0
+
+		return 0
 }
 
 
@@ -245,7 +277,7 @@ _spotter_main_optadvance(){
 
 	if [[ "${option}" =~ "set-addr" ]]; then
 		[[ "${option,,}" =~ (set-addr=r) ]] && option="--random" || option="${option/set-addr=/}"
-		_connection_interface_reconnect "1" "10" "${spotter_root}/tmp/disconnect.state" "${spotter_root}/tmp/setaddr.state" "${option}"
+		_connection_interface_reconnect "3" "10" "${spotter_root}/tmp/disconnect.state" "${spotter_root}/tmp/setaddr.state" "${option}"
 	elif [[ "${option,,}" =~ "macsposed" ]]; then
 			option="${option/macsposed=/}"; option="${option,,}"
 		if [ "${option}" = "enable" ]; then

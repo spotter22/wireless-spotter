@@ -24,8 +24,8 @@ _iproute2iw_parse_auto()
 		ret=0
 		local ssid; ssid="${1}"
 		_print_verbose "_optimize_ssid: optimizing ssid: ${ssid}"
-		ssid="${ssid//\"/\&qout;}"
-		ssid="${ssid//\'/\&sqout;}"
+		ssid="${ssid//\"/\&quot;}"
+		ssid="${ssid//\'/\&squot;}"
 		ssid="${ssid//\\/\&bslash;}"
 		_print_verbose "_optimize_ssid: optimizing finished: ${ssid}"
 		ret="${ssid}"

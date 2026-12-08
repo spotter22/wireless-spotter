@@ -18,85 +18,100 @@ fi
 _print_msg(){ echo -e "\033[0;93m${@}\033[0m"; }
 _print_done(){ echo -e "\033[0;92m${@}\033[0m"; }
 _print_error(){ echo -e "\033[1;91m${@}\033[0m"; }
-_perform_test(){
-	_print_msg "testing condition: ${1}"
-	unset PREV_ADDR; rm "${statefile_disconnect}" "${statefile_setaddr}" 2>/dev/null
-	export disconnect_error_msg="${2}"
-	export setaddr_error_msg="${3}"
-	export setaddr_error_msg2="${4}"
-	_connection_interface_disconnect "${statefile_disconnect}"
-	_connection_interface_setaddr "--random" "${statefile_setaddr}"
+
+_test_setaddr(){
+	local x
+		p=0
+	for x in 1 2 3 4; do
+		if [ "${x}" = "1" ]; then
+			_print_msg "testing 1"
+			export setaddr_error_msg=""
+			export setaddr_error_msg2=""
+		elif [ "${x}" = "2" ]; then
+			_print_msg "testing 2"
+			export setaddr_error_msg=" "
+			export setaddr_error_msg2="Invalid argument"
+		elif [ "${x}" = "3" ]; then
+			_print_msg "testing 3"
+			export setaddr_error_msg="Permission denied"
+			export setaddr_error_msg2=""
+		elif [ "${x}" = "4" ]; then
+			_print_msg "testing 4"
+			export setaddr_error_msg="Permission denied"
+			export setaddr_error_msg2="Invalid argument"
+		fi
+			unset PREV_ADDR; rm "${statefile_setaddr}" 2>/dev/null
+			_connection_interface_setaddr "--random" "${statefile_setaddr}"
+		if [ "${x}" = "1" ]; then
+			if ([ -f "${statefile_setaddr}" ] && \
+				[ ! -s "${statefile_setaddr}" ] && \
+				[ ! -x "${statefile_setaddr}" ]); then
+				_print_done "passed-1"
+				p=$((p+1))
+			else
+				_print_error "failed-1"
+			fi
+		elif [ "${x}" = "2" ]; then
+			if ([ -f "${statefile_setaddr}" ] && \
+				[ ! -s "${statefile_setaddr}" ] && \
+				[ -x "${statefile_setaddr}" ]); then
+				_print_done "passed-2"
+				p=$((p+1))
+			else
+				_print_error "failed-2"
+			fi
+		elif [ "${x}" = "3" ]; then
+			if ([ -f "${statefile_setaddr}" ] && \
+				[ -s "${statefile_setaddr}" ] && \
+				[ ! -x "${statefile_setaddr}" ]); then
+				_print_done "passed-3"
+				p=$((p+1))
+			else
+				_print_error "failed-3"
+			fi
+		elif [ "${x}" = "4" ]; then
+			if ([ -f "${statefile_setaddr}" ] && \
+				[ -s "${statefile_setaddr}" ] && \
+				[ -x "${statefile_setaddr}" ]); then
+				_print_done "passed-4"
+				p=$((p+1))
+			else
+				_print_error "failed-4"
+			fi
+		fi
+	done
+	_print_msg "tests: 4\npassed: ${p}"
+
 }
 
-_confirm_test(){
-	local err e; err=0
-	for e in ${@/[0-9]/}; do
-	echo "checking: ${e}"
-	if [[ "${e}" =~ "set-not-empty" ]] && \
-		[ ! -s "${statefile_setaddr}" ]; then
-		echo "setaddr: error file is empty"
-		err=$((err+1))
-	fi
-	if [[ "${e}" =~ "set-is-empty" ]] && \
-		[ -s "${statefile_setaddr}" ]; then
-		echo "setaddr: error file not empty"
-		err=$((err+1))
-	fi
-	if [[ "${e}" =~ "set-not-exe" ]] && \
-		[ -x "${statefile_setaddr}" ]; then
-		echo "setaddr: error file is exe"
-		err=$((err+1))
-	fi
-	if [[ "${e}" =~ "set-is-exe" ]] && \
-		[ ! -x "${statefile_setaddr}" ]; then
-		echo "setaddr: error file not exe"
-		err=$((err+1))
-	fi
+_test_disconnect(){
 
-	if [[ "${e}" =~ "dis-not-empty" ]] && \
-		[ ! -s "${statefile_disconnect}" ]; then
-		echo "disconnect: error file is empty"
-		err=$((err+1))
-	fi
-	if [[ "${e}" =~ "dis-is-empty" ]] && \
-		[ -s "${statefile_disconnect}" ]; then
-		echo "disconnect: error file not empty"
-		err=$((err+1))
-	fi
-	done
-
-	if [ ${err} -eq 0 ]; then
-		_print_done "passed-${1}"
+		p=0
+		export disconnect_error_msg=""
+		rm "${statefile_disconnect}" 2>/dev/null
+		_connection_interface_disconnect "${statefile_disconnect}"
+	if ([ -f "${statefile_disconnect}" ] && \
+		[ ! -s "${statefile_disconnect}" ]); then
+		_print_done "disconnect test passed: 1"
 		p=$((p+1))
 	else
-		_print_error "failed-${1}"
-		exit
+		_print_error "disconnect test failed: 1"
 	fi
+
+		export disconnect_error_msg="Operation not permitted"
+		rm "${statefile_disconnect}" 2>/dev/null
+		_connection_interface_disconnect "${statefile_disconnect}"
+	if ([ -f "${statefile_disconnect}" ] && \
+		[ -s "${statefile_disconnect}" ]); then
+		_print_done "disconnect test passed: 2"
+		p=$((p+1))
+	else
+		_print_error "disconnect test failed: 2"
+	fi
+
+		_print_msg "tests: 2\npassed: ${p}"
 }
 
 
-t=5
-p=0
-
-# e.g: redmi-camellia
-_perform_test "1"
-_confirm_test "1" "dis-is-empty" "set-not-exe set-is-empty" 
-
-# e.g: redmi-sunstone
-_perform_test "2" "Operation not permitted" "Permission denied+"
-_confirm_test "2" "dis-not-empty" "set-not-exe set-not-empty"
-
-# e.g: redmi-alioh
-_perform_test "3" "Operation not permitted" "Invalid argument+"
-_confirm_test "3" "dis-not-empty" "set-is-exe set-is-empty"
-
-# e.g: redmi-?
-_perform_test "4" "Operation not permitted" "Permission denied" "Invalid argument"
-_confirm_test "4" "dis-not-empty" "set-not-empty set-is-exe"
-
-# e.g: redmi-?
-_perform_test "5" "Operation not permitted" "Invalid argument" "Permission denied"
-_confirm_test "5" "dis-not-empty" "set-is-exe set-not-empty"
-
-echo -e "tests: ${t}\npassed: ${p}"
-
+_test_disconnect
+_test_setaddr

@@ -68,10 +68,18 @@ _302parser_parse_login(){
 		if [[ "${x}" =~ (md5\.js|doctype html|<html) ]]; then
 			_print_verbose "_302parser_parse_login: warning breaking at begin of html (ret: ${x})"
 			[ "${domain}" = "www.google.com" ] && { err=4; break; } || { err=1; break; }
-		elif [ "${#x}" -le 100 ] && [[ "${x}" =~ "window.location.href" ]]; then
+		elif [ "${#x}" -le 100 ] && [[ "${x}" =~ "window.location." ]]; then
 			_print_verbose "_302parser_parse_login: following js-redirect (ret: ${x})."
-			page="${x// /}"; page="${page/*=\"/}"; page="${page/\"*/}"
-			err=2; break
+			if [[ "${x}" =~ "window.location.replace(" ]]; then
+				page="${x// /}"; page="${page/*(\"/}"; page="${page/\"*/}"
+				err=2; break
+			elif [[ "${x}" =~ "window.location.href" ]]; then
+				page="${x// /}"; page="${page/*=\"/}"; page="${page/\"*/}"
+				err=2; break
+			else
+				_print_verbose "_302parser_parse_login: error unexpected js-redirect (ret: ${x})."
+				err=21; break
+			fi
 		elif [[ "${x}" =~ '<LoginURL>' ]]; then
 			_print_verbose "_302parser_parse_login: following xml-redirect (ret: ${x})."
 			page=$(echo "${x}" | sed 's|<LoginURL>||; s|</LoginURL>||' | tr -d '\r ')
@@ -100,7 +108,7 @@ _302parser_parse_login(){
 			_print_verbose "_302parser_parse_login: warning connected network is not captive-portal (ret: ${domain})."
 			return 4
 		else
-			return 0
+			return ${err}
 		fi
 }
 

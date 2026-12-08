@@ -128,7 +128,12 @@
 											ln -fs "${spotter_root}/wireless-spotter.sh" "${PREFIX}/bin/wspot"
 
 											echo "Installing system modules..."
-											su -c 'cp "'${spotter_root}'/modules/macsposed-persist.sh" "'${spotter_root}'/modules/hostname-spoofer.sh" "/data/adb/service.d/" && chmod 755 "/data/adb/service.d/macsposed-persist.sh" "/data/adb/service.d/hostname-spoofer.sh"'
+											tk1="${spotter_root}/.terminate-wspot.tmp"
+											tk2="/data/local/tmp/terminate-wspot.tmp"
+											tk2="/data/local/tmp/terminate-wspot.root"
+											[ -s "${tk1}" ] || echo >"${tk1}"
+											[ -s "${tk2}" ] || echo >"${tk2}"
+											su -c '[ -s '${tk3}' ] || echo >'${tk3}'; [ -s "'${spotter_root}'/modules/macsposed-persist.sh" ] && rm -f "'${spotter_root}'/modules/macsposed-persist.sh"; cp "'${spotter_root}'/modules/hostname-spoofer.sh" "/data/adb/service.d/" && chmod 755 "/data/adb/service.d/hostname-spoofer.sh"'
 
 											termux-open-url "https://t.me/wspotter22"
 											echo "Installation completed !"

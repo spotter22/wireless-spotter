@@ -55,6 +55,7 @@ _connection_interface_iwscan(){
 			      e["TKIP"] = "n";
 			      e["CCMP"] = "n";
 			      e["LAST"] = "n";
+		      	e["SSID"] = e["MAC"];
 			    }
 			  }
 			  if ($1 == "SSID:" && e["LAST"] == "n") {
@@ -275,7 +276,7 @@ _connection_interface_getinfo(){
 
 
 _connection_interface_reconnect(){
-	local mode tries state state2 addr iface prefix err
+	local mode tries state state2 addr iface prefix result err
 	[ -z "${1}" ] && mode="0" || mode="${1}"
 	[ -z "${2}" ] && tries="3" || tries="${2}"
 	[ -z "${3}" ] && state="./disconnect.tmp" || state="${3}"
@@ -286,15 +287,19 @@ _connection_interface_reconnect(){
 
 	# modes:
 	# 0: just reconnect nothing else
-	# 1: get network info, set addr and reconnect
+	# 1: get network info return on error, set addr and reconnect
 	# 2: only set addr and reconnect
+	# 3: get network info continue on error, set addr and reconnect
 
 	_print_verbose "_connection_interface_reconnect: trying to reconnect with mode: ${mode}"
 	[ ${mode} -eq 2 ] || { _connection_interface_getinfo "${iface}" "${prefix}"; err=${?}; }
 
-	if [ -z ${err} ] || [ ${err} -eq 0 ]; then
-		_connection_interface_disconnect "${state}" "${iface}" "${prefix}" || return ${?}
-		[ ${mode} -eq 0 ] || { _connection_interface_setaddr "${addr}" "${state2}" || return ${?}; }
+	if [ -z ${err} ] || [ ${err} -eq 0 ] || [ "${mode}" = "3" ]; then
+		_connection_interface_getconfig "${state}"; result=${?}; [ ${result} -eq 3 ] && result="1" || result="0"
+		[ "${result}" = "1" ] && { _connection_interface_state "down" "${iface}" "${prefix}" || return ${?}; }
+		_connection_interface_disconnect "${state}" "${iface}" "${result}" "${prefix}" || return ${?}
+		[ ${mode} -eq 0 ] || { _connection_interface_setaddr "${addr}" "${state2}" "${iface}" "${result}" || return ${?}; }
+		[ "${result}" = "1" ] && { _connection_interface_state "up" "${iface}" "${prefix}" || return ${?}; }
 		_connection_interface_connect "${ssid}" "${sec}" "${tries}" "${iface}" "${prefix}" || return ${?}
 		_print_verbose "_connection_interface_reconnect: success finished."
 	else
@@ -368,11 +373,28 @@ _connection_interface_connect(){
 }
 
 
+_connection_interface_getconfig(){
+	local config
+	[ -n "${1}" ] && config="${1}" || return 4
+
+	if [ -f "${config}" ] && [ ! -s "${config}" ] && [ ! -x "${config}" ]; then
+		return 0
+	elif [ -f "${config}" ] && [ -s "${config}" ]; then
+		return 3
+	elif [ -f "${config}" ] && [ -x "${config}" ]; then
+		return 2
+	else
+		return 1
+	fi
+}
+
+
 _connection_interface_disconnect(){
-	local state iface prefix result err
+	local state iface managed prefix result err
 	[ -z "${1}" ] && state="./disconnect.tmp" || state="${1}"
 	[ -z "${2}" ] && iface="wlan0" || iface="${2}"
-	[ -z "${3}" ] && prefix="${PREFIX}/bin" || prefix="${3}"
+	[ -z "${3}" ] && managed="0" || managed="${3}"
+	[ -z "${4}" ] && prefix="${PREFIX}/bin" || prefix="${4}"
 
 	if [ -x "${state}" ]; then
 		method=3
@@ -386,6 +408,11 @@ _connection_interface_disconnect(){
 		return 5
 	else
 		method=0
+		if [ "${managed}" = "1" ]; then
+			_print_message "Fatal, cannot test interface while it's managed."
+			_print_verbose "_connection_interface_setaddr: error cannot test interface while it is managed: (ret: ${managed})"
+			return 6
+		fi
 	fi
 
 	# note: `iw disconnect` will always return success when device is not connected into network,
@@ -396,8 +423,10 @@ _connection_interface_disconnect(){
 			result=$(su -c 'local x y; y=$('${prefix}'/iw dev '${iface}' info | grep "ssid" | sed "s/.*ssid //"); [ -z "${y}" ] && exit 0; y=$(echo -e "${y}"); '${prefix}'/cmd wifi list-networks | grep "${y}" | awk '\''{print $1}'\'' | while read x; do echo "_connection_interface_disconnect: removing network with id: ${x}"; '${prefix}'/cmd wifi forget-network ${x} >/dev/null 2>&1; done' | tr '\n' '#')
 		elif [ ${1} -eq 2 ]; then
 			unset result
+			if [ "${managed}" != "1" ]; then
 			_connection_interface_state "down" "${iface}" "${prefix}"
 			_connection_interface_state "up" "${iface}" "${prefix}"
+			fi
 		elif [ ${1} -eq 1 ]; then
 			result=$(su -c 'local i y; i=0; y=0; until ([ -z "${y}" ] || [ ${i} -ge 10 ]); do i=$((i+1)); echo "_connection_interface_disconnect: disconnecting from wifi attempt: ${i}"; '${prefix}'/iw dev '${iface}' disconnect 2>&1; y=$('${prefix}'/ip n 2>&1); done; [ ${i} -ge 10 ] && echo "ERROR: ${y}" 2>&1' | tr '\n' '#')
 		fi
@@ -461,9 +490,11 @@ _connection_interface_state(){
 	if [[ "${mode}" =~ (up|down) ]]; then
 		if [ "${mode}" = "down" ]; then
 			result=$(su -c ''${prefix}'/ip link set dev '${iface}' down; '${prefix}'/ip link show dev '${iface}'' | tr "\n" "#")
-			[[ "${result}" =~ "mode DORMANT" ]] && DOWN_STATE=0 || { [[ "${result}" =~ "mode DEFAULT" ]] && DOWN_STATE=1; }
+			# mode DEFAULT = wifi is off
+			# mode DORMANT = wifi is on
+			[[ "${result}" =~ "mode DORMANT" ]] && DOWN_STATE=0 || DOWN_STATE=1
 		elif [ "${mode}" = "up" ]; then
-			result=$(su -c '[ '${DOWN_STATE}' -eq 0 ] && '${prefix}'/ip link set dev '${iface}' up || '${prefix}'/cmd wifi set-wifi-enabled enabled; '${prefix}'/ip link show dev '${iface}'' | tr "\n" "#")
+			result=$(su -c '[ '${DOWN_STATE}' -eq 0 ] && { '${prefix}'/ip link set dev '${iface}' up; } || { '${prefix}'/cmd wifi set-wifi-enabled enabled; echo "_connection_interface_state: sleeping for 0.5 seconds to enable wifi.."; sleep 0.5; }; '${prefix}'/ip link show dev '${iface}'' | tr "\n" "#")
 		fi
 
 	elif [[ "${mode}" =~ (enable|disable) ]]; then
@@ -503,11 +534,12 @@ _connection_interface_reset()
 
 _connection_interface_setaddr(){
 	ret=0; PREV_ADDR="${PREV_ADDR:-0}"
-	local addr state iface prefix method result err
+	local addr state iface managed prefix method result err err2
 	[ -z "${1}" ] && addr="--random" || addr="${1^^}"
 	[ -z "${2}" ] && state="./setaddr.tmp" || state="${2}"
 	[ -z "${3}" ] && iface="wlan0" || iface="${3}"
-	[ -z "${4}" ] && prefix="${PREFIX}/bin" || prefix="${4}"
+	[ -z "${4}" ] && managed="0" || managed="${4}"
+	[ -z "${5}" ] && prefix="${PREFIX}/bin" || prefix="${5}"
 
 	if [ -x "${state}" ] && [[ "${addr:0:2}" =~ (1|3|5|7|9|B|D|F) ]]; then
 		_print_verbose "_connection_interface_setaddr: warning interface does not allow setting address begins with odd chars: ${addr}"
@@ -522,6 +554,11 @@ _connection_interface_setaddr(){
 		return 6
 	else
 		method=0
+		if [ "${managed}" = "1" ]; then
+			_print_message "Fatal, cannot test interface while it's managed."
+			_print_verbose "_connection_interface_setaddr: error cannot test interface while it is managed: (ret: ${managed})"
+			return 7
+		fi
 	fi
 
 	_setaddr(){
@@ -569,9 +606,11 @@ _connection_interface_setaddr(){
 	}
 
 	_down(){
+		[ "${managed}" != "1" ] && \
 		_connection_interface_state "down" "${iface}" "${prefix}" || return ${?}
 	}
 	_up(){
+		[ "${managed}" != "1" ] && \
 		_connection_interface_state "up" "${iface}" "${prefix}" || return ${?}
 	}
 
@@ -593,39 +632,26 @@ _connection_interface_setaddr(){
 	elif [ ${method} -eq 0 ]; then
 		_print_message "Testing, interface compatibility.."
 		_print_verbose "_connection_interface_setaddr: testing interface.."
-		_setaddr "11:11:11:11:11:11"; err=${?}
-		if [ ${err} -eq 0 ]; then
-			echo -n>"${state}"
-			_setaddr "${addr}"
-			return 0
-		elif [ ${err} -eq 5 ]; then
-			_setaddr "${addr}"; err=${?}
-			if [ ${err} -eq 0 ]; then
-				echo -n>"${state}"; chmod +x "${state}"; return 0
-			elif [ ${err} -eq 3 ]; then
-				_down
-				_setaddr "22:11:11:11:11:11"; err=${?}
-				_up
-				[ ${err} -eq 0 ] && echo >"${state}" && chmod +x "${state}" && return 0
-			fi
-			_print_message "Fatal, status code is 5."
-			_print_verbose "_connection_interface_setaddr: unexpected status code: 5"
-			return 5
-		elif [ ${err} -eq 4 ]; then
-			return 4
-		elif [ ${err} -eq 3 ]; then
-			_down
+		_setaddr "22:11:11:11:11:11"; err2=${?}
+		if [ ${err2} -eq 0 ] || [ ${err2} -eq 3 ]; then
+			[ ${err2} -eq 0 ] && echo -n>"${state}" || echo >"${state}"
+			[ ${err2} -eq 3 ] && _down
 			_setaddr "11:11:11:11:11:11"; err=${?}
-			_up
-			[ ${err} -eq 0 ] && echo >"${state}" && return 0
-			[ ${err} -eq 5 ] && echo >"${state}" && chmod +x "${state}" && return 0
- 			_print_message "Fatal, status code is 2."
- 			return 3
+			_setaddr "${addr}" # at the end do what you been asked for
+			[ ${err2} -eq 3 ] && _up
+			[ ${err} -eq 0 ] && chmod -x "${state}"
+			[ ${err} -eq 5 ] && chmod +x "${state}"
+			([ ${err} -eq 0 ] || [ ${err} -eq 5 ]) && return 0
 		else
-			_print_message "Fatal, status code is ${err}."
-			return ${err}
+			_print_verbose "_connection_interface_setaddr: error main interface-testing failed: ${err2}"
 		fi
+		_print_message "Fatal, status code is ${err}."
+		_print_verbose "_connection_interface_setaddr: error sub interface-testing failed: ${err}"
+		return ${err}
 	fi
 
 	return 0
 }
+
+#_connection_interface_reconnect ${@}
+#_connection_interface_iwscan ${@}
