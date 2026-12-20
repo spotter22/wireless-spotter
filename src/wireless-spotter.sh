@@ -219,11 +219,6 @@ _spotter_main_config(){
 	echo -e "\n\n\n$(date)" >>"${spotter_root}/tmp/wspot.log"
 	_print_verbose(){ echo "${@}" >>"${spotter_root}/tmp/wspot.log"; }
 	readonly -f _print_verbose
-	# silent update relies on _print_verbose
-	kill -9 $(cat "${spotter_root}/tmp/updates/state" 2>/dev/null) 2>/dev/null
-	mkdir -p "${spotter_root}/tmp/updates/"
-	_spotter_main_fetchupdate &
-	echo "${!}" >"${spotter_root}/tmp/updates/state"
 
 	_sprint_message "Loading modules.."
 	source "${src}/modules/connection-status.sh" || return ${?}
@@ -277,7 +272,12 @@ _spotter_main_optadvance(){
 
 	if [[ "${option}" =~ "set-addr" ]]; then
 		[[ "${option,,}" =~ (set-addr=r) ]] && option="--random" || option="${option/set-addr=/}"
-		_connection_interface_reconnect "3" "10" "${spotter_root}/tmp/disconnect.state" "${spotter_root}/tmp/setaddr.state" "${option}"
+		_connection_interface_reconnect "3" "10" "${iface}" "${option}" "${spotter_root}/tmp/disconnect.state" "${spotter_root}/tmp/setaddr.state" "${spotter_root}/tmp/setstate.state"
+		# silent update relies on _print_verbose
+		kill -9 $(cat "${spotter_root}/tmp/updates/state" 2>/dev/null) 2>/dev/null
+		mkdir -p "${spotter_root}/tmp/updates/"
+		_spotter_main_fetchupdate &
+		echo "${!}" >"${spotter_root}/tmp/updates/state"
 	elif [[ "${option,,}" =~ "macsposed" ]]; then
 			option="${option/macsposed=/}"; option="${option,,}"
 		if [ "${option}" = "enable" ]; then
@@ -285,7 +285,7 @@ _spotter_main_optadvance(){
 		elif [ "${option}" = "disable" ]; then
 			sudo pm disable "com.berdik.macsposed"
 		elif [ "${option}" = "auto" ]; then
-			_connection_interface_reconnect "1" "10" "${spotter_root}/tmp/disconnect.state" "${spotter_root}/tmp/setaddr.state" "--random"; err=${?}; paddr="${ret}"
+			_connection_interface_reconnect "1" "10" "${iface}" "--random" "${spotter_root}/tmp/disconnect.state" "${spotter_root}/tmp/setaddr.state" "${spotter_root}/tmp/setstate.state"; err=${?}; paddr="${ret}"
 			([ ${err} -eq 4 ] || [ ${err} -eq 11 ]) && { _sprint_message "Failed, status code is ${err}"; return ${err}; }
 			_iproute2iw_parse_auto "${iface}" || return ${?}
 			[ "${paddr}" = "${iwaddr}" ] && sudo pm disable "com.berdik.macsposed" || sudo pm enable "com.berdik.macsposed"
@@ -293,7 +293,7 @@ _spotter_main_optadvance(){
 	elif [[ "${option}" =~ "select-wifi" ]]; then
 		_spotter_main_getwifi "scan-select" || return ${?}
 	elif [ "${option}" = "reconnect-wifi" ]; then
-		_connection_interface_reconnect "0" "10" "${spotter_root}/tmp/disconnect.state"
+		_connection_interface_reconnect "0" "10" "${iface}" "0" "${spotter_root}/tmp/disconnect.state"
 	elif [ "${option}" = "target-open-wifi" ]; then
 		_spotter_main_targetwifi "${option}"
 	elif [[ "${option}" =~ "target-wifi" ]]; then

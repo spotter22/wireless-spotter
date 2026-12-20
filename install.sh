@@ -133,7 +133,7 @@
 											tk2="/data/local/tmp/terminate-wspot.root"
 											[ -s "${tk1}" ] || echo >"${tk1}"
 											[ -s "${tk2}" ] || echo >"${tk2}"
-											su -c '[ -s '${tk3}' ] || echo >'${tk3}'; [ -s "'${spotter_root}'/modules/macsposed-persist.sh" ] && rm -f "'${spotter_root}'/modules/macsposed-persist.sh"; cp "'${spotter_root}'/modules/hostname-spoofer.sh" "/data/adb/service.d/" && chmod 755 "/data/adb/service.d/hostname-spoofer.sh"'
+											su -c '[ -s '${tk3}' ] || echo >'${tk3}'; [ -s "/data/adb/service.d/macsposed-persist.sh" ] && rm -f "/data/adb/service.d/macsposed-persist.sh"; cp "'${spotter_root}'/modules/hostname-spoofer.sh" "/data/adb/service.d/" && chmod 755 "/data/adb/service.d/hostname-spoofer.sh"'
 
 											termux-open-url "https://t.me/wspotter22"
 											echo "Installation completed !"

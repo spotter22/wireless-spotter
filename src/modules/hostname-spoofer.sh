@@ -217,7 +217,7 @@ ZQL2115-olive-build-20200604214157 olive 9 Xiaomi olive
 		elif [ ${i} -eq 2 ]; then
 			model="${x}"
 		elif [ ${i} -eq 3 ]; then
-			version="${x}"
+			release="${x}"
 		elif [ ${i} -eq 4 ]; then
 			break
 		fi

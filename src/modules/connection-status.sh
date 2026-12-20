@@ -279,11 +279,12 @@ _connection_interface_reconnect(){
 	local mode tries state state2 addr iface prefix result err
 	[ -z "${1}" ] && mode="0" || mode="${1}"
 	[ -z "${2}" ] && tries="3" || tries="${2}"
-	[ -z "${3}" ] && state="./disconnect.tmp" || state="${3}"
-	[ -z "${4}" ] && state2="./setaddr.tmp" || state2="${4}"
-	[ -z "${5}" ] && addr="--random" || addr="${5}"
-	[ -z "${6}" ] && iface="wlan0" || iface="${6}"
-	[ -z "${7}" ] && prefix="${PREFIX}/bin" || prefix="${7}"
+	[ -z "${3}" ] && iface="wlan0" || iface="${3}"
+	[ -z "${4}" ] && addr="--random" || addr="${4}"
+	[ -z "${5}" ] && state="./disconnect.tmp" || state="${5}"
+	[ -z "${6}" ] && state2="./setaddr.tmp" || state2="${6}"
+	[ -z "${7}" ] && state3="./setstate.tmp" || state3="${7}"
+	[ -z "${8}" ] && prefix="${PREFIX}/bin" || prefix="${8}"
 
 	# modes:
 	# 0: just reconnect nothing else
@@ -296,10 +297,10 @@ _connection_interface_reconnect(){
 
 	if [ -z ${err} ] || [ ${err} -eq 0 ] || [ "${mode}" = "3" ]; then
 		_connection_interface_getconfig "${state}"; result=${?}; [ ${result} -eq 3 ] && result="1" || result="0"
-		[ "${result}" = "1" ] && { _connection_interface_state "down" "${iface}" "${prefix}" || return ${?}; }
-		_connection_interface_disconnect "${state}" "${iface}" "${result}" "${prefix}" || return ${?}
-		[ ${mode} -eq 0 ] || { _connection_interface_setaddr "${addr}" "${state2}" "${iface}" "${result}" || return ${?}; }
-		[ "${result}" = "1" ] && { _connection_interface_state "up" "${iface}" "${prefix}" || return ${?}; }
+		[ "${result}" = "1" ] && { _connection_interface_state "down" "${iface}" "${state3}" "${prefix}" || return ${?}; }
+		_connection_interface_disconnect "${iface}" "${result}" "${state}" "${prefix}" || return ${?}
+		[ ${mode} -eq 0 ] || { _connection_interface_setaddr "${addr}" "${iface}" "${result}" "${state2}" "${state3}" || return ${?}; }
+		[ "${result}" = "1" ] && { _connection_interface_state "up" "${iface}" "${state3}" "${prefix}" || return ${?}; }
 		_connection_interface_connect "${ssid}" "${sec}" "${tries}" "${iface}" "${prefix}" || return ${?}
 		_print_verbose "_connection_interface_reconnect: success finished."
 	else
@@ -391,10 +392,11 @@ _connection_interface_getconfig(){
 
 _connection_interface_disconnect(){
 	local state iface managed prefix result err
-	[ -z "${1}" ] && state="./disconnect.tmp" || state="${1}"
-	[ -z "${2}" ] && iface="wlan0" || iface="${2}"
-	[ -z "${3}" ] && managed="0" || managed="${3}"
-	[ -z "${4}" ] && prefix="${PREFIX}/bin" || prefix="${4}"
+	[ -z "${1}" ] && iface="wlan0" || iface="${1}"
+	[ -z "${2}" ] && managed="0" || managed="${2}"
+	[ -z "${3}" ] && state="./disconnect.tmp" || state="${3}"
+	[ -z "${4}" ] && state2="./setstate.tmp" || state2="${4}"
+	[ -z "${5}" ] && prefix="${PREFIX}/bin" || prefix="${5}"
 
 	if [ -x "${state}" ]; then
 		method=3
@@ -409,9 +411,9 @@ _connection_interface_disconnect(){
 	else
 		method=0
 		if [ "${managed}" = "1" ]; then
-			_print_message "Fatal, cannot test interface while it's managed."
-			_print_verbose "_connection_interface_setaddr: error cannot test interface while it is managed: (ret: ${managed})"
-			return 6
+			_print_verbose "_connection_interface_disconnect: restarting interface since it is managed: (ret: ${managed})"
+			_connection_interface_state "disable" "${iface}" "${state2}" "${prefix}" || return ${?}
+			_connection_interface_state "enable" "${iface}" "${state2}" "${prefix}" || return ${?}
 		fi
 	fi
 
@@ -424,8 +426,8 @@ _connection_interface_disconnect(){
 		elif [ ${1} -eq 2 ]; then
 			unset result
 			if [ "${managed}" != "1" ]; then
-			_connection_interface_state "down" "${iface}" "${prefix}"
-			_connection_interface_state "up" "${iface}" "${prefix}"
+			_connection_interface_state "down" "${iface}" "${state2}" "${prefix}"
+			_connection_interface_state "up" "${iface}" "${state2}" "${prefix}"
 			fi
 		elif [ ${1} -eq 1 ]; then
 			result=$(su -c 'local i y; i=0; y=0; until ([ -z "${y}" ] || [ ${i} -ge 10 ]); do i=$((i+1)); echo "_connection_interface_disconnect: disconnecting from wifi attempt: ${i}"; '${prefix}'/iw dev '${iface}' disconnect 2>&1; y=$('${prefix}'/ip n 2>&1); done; [ ${i} -ge 10 ] && echo "ERROR: ${y}" 2>&1' | tr '\n' '#')
@@ -456,12 +458,15 @@ _connection_interface_disconnect(){
 	if [ ${method} -eq 3 ]; then
 		_disconnect "3" && return 0
 		mv "${state}" "$(mktemp)"
+		mv "${state2}" "$(mktemp)"
 	elif [ ${method} -eq 2 ]; then
 		_disconnect "2" && return 0
 		mv "${state}" "$(mktemp)"
+		mv "${state2}" "$(mktemp)"
 	elif [ ${method} -eq 1 ]; then
 		_disconnect "1" && return 0
 		mv "${state}" "$(mktemp)"
+		mv "${state2}" "$(mktemp)"
 	elif [ ${method} -eq 0 ]; then
 		_print_message "Testing, disconnect compatibility.."
 		_print_verbose "_connection_interface_disconnect: testing disconnect.."
@@ -477,47 +482,98 @@ _connection_interface_disconnect(){
 
 
 _connection_interface_state(){
-	DOWN_STATE="${DOWN_STATE:-0}"
-	local mode iface prefix result
+	local state mode iface prefix result method err
 	[ -z "${1}" ] && mode="up" || mode="${1}"
 	[ -z "${2}" ] && iface="wlan0" || iface="${2}"
-	[ -z "${3}" ] && prefix="${PREFIX}/bin" || prefix="${3}"
+	[ -z "${3}" ] && state="./setstate.tmp" || state="${3}"
+	[ -z "${4}" ] && prefix="${PREFIX}/bin" || prefix="${4}"
 
 	# on some devices setting interface down
 	# could result in turning off the Wi-Fi
 	# an example of such device is: Redmi-Note-12-5G(sunstone)
 
-	if [[ "${mode}" =~ (up|down) ]]; then
-		if [ "${mode}" = "down" ]; then
-			result=$(su -c ''${prefix}'/ip link set dev '${iface}' down; '${prefix}'/ip link show dev '${iface}'' | tr "\n" "#")
+	if [ -s "${state}" ]; then
+		method=2
+	elif [ -f "${state}" ]; then
+		method=1
+	elif [ -e "${state}" ]; then
+		_print_message "Fatal, something is wrong with state file."
+		_print_verbose "_connection_interface_state: unexpected error: file exists but it is directory: state=${state}"
+		return 3
+	else
+		method=0
+	fi
+
+	_iface_set_down(){
+		result=$(su -c ''${prefix}'/ip link set dev '${iface}' down; '${prefix}'/ip link show dev '${iface}'' | tr "\n" "#")
+	}
+
+	_iface_set_up(){
+		result=$(su -c ''${prefix}'/ip link set dev '${iface}' up; '${prefix}'/ip link show dev '${iface}'' | tr "\n" "#")
+	}
+
+	_iface_set_disable(){
+		result=$(su -c 'echo "_connection_interface_state: disabling interface.."; '${prefix}'/cmd wifi set-wifi-enabled disabled || svc wifi disable; sleep 0.5')
+	}
+
+	_iface_set_enable(){
+		result=$(su -c 'echo "_connection_interface_state: enabling interface.."; '${prefix}'/cmd wifi set-wifi-enabled enabled || svc wifi enable; sleep 0.5')
+	}
+
+	_iface_get_status(){
+		result=$(su -c 'echo "_connection_interface_state: getting interface status.."; '${prefix}'/cmd wifi status')
+
+		if [[ "${result}" =~ "Wifi is disabled" ]]; then
+			err=1
+		elif [[ "${result}" =~ "Wifi is enabled" ]]; then
+			err=0
+		fi
+			return ${err}
+	}
+
+	_iface_auto_method(){
+		if [ "${1}" = "2" ]; then
+			[ "${mode}" = "down" ] && { _iface_set_down; } || { _iface_set_up; _iface_set_enable; }
+		elif [ "${1}" = "1" ]; then
+			[ "${mode}" = "down" ] && { _iface_set_down; } || { _iface_set_up; }
+		fi
+	}
+
+	if [[ "${mode}" =~ (status|disable|enable) ]]; then
+		if [[ "${mode}" =~ (status) ]]; then
+			_iface_get_status
+		elif [ "${mode}" = "disable" ]; then
+			_iface_set_disable
+		elif [ "${mode}" = "enable" ]; then
+			_iface_set_enable
+		fi
+	elif [[ "${mode}" =~ (down|up) ]]; then
+		if [ "${method}" = "2" ]; then
+			_iface_auto_method "2"
+		elif [ "${method}" = "1" ]; then
+			_iface_auto_method "1"
+		elif [ "${method}" = "0" ]; then
 			# mode DEFAULT = wifi is off
 			# mode DORMANT = wifi is on
-			[[ "${result}" =~ "mode DORMANT" ]] && DOWN_STATE=0 || DOWN_STATE=1
-		elif [ "${mode}" = "up" ]; then
-			result=$(su -c '[ '${DOWN_STATE}' -eq 0 ] && { '${prefix}'/ip link set dev '${iface}' up; } || { '${prefix}'/cmd wifi set-wifi-enabled enabled; echo "_connection_interface_state: sleeping for 0.5 seconds to enable wifi.."; sleep 0.5; }; '${prefix}'/ip link show dev '${iface}'' | tr "\n" "#")
-		fi
-
-	elif [[ "${mode}" =~ (enable|disable) ]]; then
-		if [ "${mode}" = "disable" ]; then
-			result=$(su -c 'echo "_connection_interface_state: disabling interface.."; '${prefix}'/cmd wifi set-wifi-enabled disabled || svc wifi disable')
-		elif [ "${mode}" = "enable" ]; then
-			result=$(su -c 'echo "_connection_interface_state: enabling interface.."; '${prefix}'/cmd wifi set-wifi-enabled enabled || svc wifi enable')
-		fi
-
-	elif [[ "${mode}" =~ (status) ]]; then
-			result=$(su -c 'echo "_connection_interface_state: getting interface status.."; '${prefix}'/cmd wifi status')
-		if [[ "${result}" =~ "Wifi is enabled" ]]; then
-			return 0
-		elif [[ "${result}" =~ "Wifi is disabled" ]]; then
-			return 3
+			_print_message "Testing, interface compatibility.."
+			_print_verbose "_connection_interface_state: testing interface.."
+			_iface_set_down
+			if [[ "${result}" =~ "mode DORMANT" ]]; then
+				echo -n>"${state}"
+				_iface_auto_method "1"
+			else
+				_print_verbose "_connection_interface_state: warning interface looks buggy: (ret: ${result})."
+				_iface_set_disable; _iface_set_enable; _iface_set_down
+				[[ "${result}" =~ "mode DORMANT" ]] && { echo -n>"${state}"; _iface_auto_method "1"; } || { echo >"${state}"; _iface_auto_method "2"; _print_message "WARNING: Your device interface is buggy."; _print_verbose "_connection_interface_state: warning a buggy interface is detected: (ret: ${result})."; }
+			fi
 		fi
 	else
-		_print_verbose "_connection_interface_state: error unknown mode is passed (mode: null)."
+		_print_verbose "_connection_interface_state: error unknown mode is passed (mode: ${mode})."
 		return 2
 	fi
 
 
-	_print_verbose "_connection_interface_state: finished (ret: mode: ${mode} interface: ${iface} result: down_state: ${DOWN_STATE} ${result})."
+	_print_verbose "_connection_interface_state: finished setting ${iface} ${mode} (ret: ${result})."
 	return 0
 }
 
@@ -536,10 +592,11 @@ _connection_interface_setaddr(){
 	ret=0; PREV_ADDR="${PREV_ADDR:-0}"
 	local addr state iface managed prefix method result err err2
 	[ -z "${1}" ] && addr="--random" || addr="${1^^}"
-	[ -z "${2}" ] && state="./setaddr.tmp" || state="${2}"
-	[ -z "${3}" ] && iface="wlan0" || iface="${3}"
-	[ -z "${4}" ] && managed="0" || managed="${4}"
-	[ -z "${5}" ] && prefix="${PREFIX}/bin" || prefix="${5}"
+	[ -z "${2}" ] && iface="wlan0" || iface="${2}"
+	[ -z "${3}" ] && managed="0" || managed="${3}"
+	[ -z "${4}" ] && state="./setaddr.tmp" || state="${4}"
+	[ -z "${5}" ] && state2="./setstate.tmp" || state2="${5}"
+	[ -z "${6}" ] && prefix="${PREFIX}/bin" || prefix="${6}"
 
 	if [ -x "${state}" ] && [[ "${addr:0:2}" =~ (1|3|5|7|9|B|D|F) ]]; then
 		_print_verbose "_connection_interface_setaddr: warning interface does not allow setting address begins with odd chars: ${addr}"
@@ -555,9 +612,9 @@ _connection_interface_setaddr(){
 	else
 		method=0
 		if [ "${managed}" = "1" ]; then
-			_print_message "Fatal, cannot test interface while it's managed."
-			_print_verbose "_connection_interface_setaddr: error cannot test interface while it is managed: (ret: ${managed})"
-			return 7
+			_print_verbose "_connection_interface_setaddr: restarting interface since it is managed: (ret: ${managed})"
+			_connection_interface_state "disable" "${iface}" "${state2}" "${prefix}" || return ${?}
+			_connection_interface_state "enable" "${iface}" "${state2}" "${prefix}" || return ${?}
 		fi
 	fi
 
@@ -607,11 +664,11 @@ _connection_interface_setaddr(){
 
 	_down(){
 		[ "${managed}" != "1" ] && \
-		_connection_interface_state "down" "${iface}" "${prefix}" || return ${?}
+		_connection_interface_state "down" "${iface}" "${state2}" "${prefix}" || return ${?}
 	}
 	_up(){
 		[ "${managed}" != "1" ] && \
-		_connection_interface_state "up" "${iface}" "${prefix}" || return ${?}
+		_connection_interface_state "up" "${iface}" "${state2}" "${prefix}" || return ${?}
 	}
 
 
@@ -621,6 +678,7 @@ _connection_interface_setaddr(){
 		[ ${err} -eq 4 ] && return 4
 		[ ${err} -eq 2 ] && return 2
 		mv "${state}" "$(mktemp)"
+		mv "${state2}" "$(mktemp)"
 		return ${err}
 	elif [ ${method} -eq 1 ]; then
 		_setaddr "${addr}"; err=${?}
@@ -628,6 +686,7 @@ _connection_interface_setaddr(){
 		[ ${err} -eq 4 ] && return 4
 		[ ${err} -eq 2 ] && return 2
 		mv "${state}" "$(mktemp)"
+		mv "${state2}" "$(mktemp)"
 		return ${err}
 	elif [ ${method} -eq 0 ]; then
 		_print_message "Testing, interface compatibility.."

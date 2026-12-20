@@ -13,6 +13,7 @@ else
 fi
 	statefile_disconnect="${tmp}/disconnect.state"
 	statefile_setaddr="${tmp}/setaddr.state"
+	statefile_setstate="${tmp}/setstate.state"
 	mkdir -p "${tmp}"
 
 _print_msg(){ echo -e "\033[0;93m${@}\033[0m"; }
@@ -41,7 +42,7 @@ _test_setaddr(){
 			export setaddr_error_msg2="Invalid argument"
 		fi
 			unset PREV_ADDR; rm "${statefile_setaddr}" 2>/dev/null
-			_connection_interface_setaddr "--random" "${statefile_setaddr}"
+			_connection_interface_setaddr "--random" "${iface}" "0" "${statefile_setaddr}" "${statefile_setstate}"
 		if [ "${x}" = "1" ]; then
 			if ([ -f "${statefile_setaddr}" ] && \
 				[ ! -s "${statefile_setaddr}" ] && \
@@ -89,7 +90,7 @@ _test_disconnect(){
 		p=0
 		export disconnect_error_msg=""
 		rm "${statefile_disconnect}" 2>/dev/null
-		_connection_interface_disconnect "${statefile_disconnect}"
+		_connection_interface_disconnect "${iface}" "0" "${statefile_disconnect}" "${statefile_setstate}"
 	if ([ -f "${statefile_disconnect}" ] && \
 		[ ! -s "${statefile_disconnect}" ]); then
 		_print_done "disconnect test passed: 1"
@@ -100,7 +101,7 @@ _test_disconnect(){
 
 		export disconnect_error_msg="Operation not permitted"
 		rm "${statefile_disconnect}" 2>/dev/null
-		_connection_interface_disconnect "${statefile_disconnect}"
+		_connection_interface_disconnect "${iface}" "0" "${statefile_disconnect}" "${statefile_setstate}"
 	if ([ -f "${statefile_disconnect}" ] && \
 		[ -s "${statefile_disconnect}" ]); then
 		_print_done "disconnect test passed: 2"
@@ -112,6 +113,6 @@ _test_disconnect(){
 		_print_msg "tests: 2\npassed: ${p}"
 }
 
-
+iface="${iface:-wlan0}"
 _test_disconnect
 _test_setaddr

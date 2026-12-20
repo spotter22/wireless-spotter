@@ -1,5 +1,18 @@
 #!/bin/bash
 
+_spotter_db_filename_new(){
+	ret=0
+	local filename
+}
+
+_spotter_db_filename_info(){
+	fcid=0; fuid=0
+	local filename
+}
+
+_spotter_db_filename_merge(){
+	:
+}
 
 _database_merger_find()
 {
