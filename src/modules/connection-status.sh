@@ -276,7 +276,7 @@ _connection_interface_getinfo(){
 
 
 _connection_interface_reconnect(){
-	local mode tries state state2 addr iface prefix result err
+	local mode tries iface addr state state2 state3 prefix result err
 	[ -z "${1}" ] && mode="0" || mode="${1}"
 	[ -z "${2}" ] && tries="3" || tries="${2}"
 	[ -z "${3}" ] && iface="wlan0" || iface="${3}"
@@ -285,6 +285,7 @@ _connection_interface_reconnect(){
 	[ -z "${6}" ] && state2="./setaddr.tmp" || state2="${6}"
 	[ -z "${7}" ] && state3="./setstate.tmp" || state3="${7}"
 	[ -z "${8}" ] && prefix="${PREFIX}/bin" || prefix="${8}"
+	#_print_verbose "_connection_interface_reconnect: passed arguments: $(declare -p mode tries iface addr managed state state2 state3 prefix)."
 
 	# modes:
 	# 0: just reconnect nothing else
@@ -298,7 +299,7 @@ _connection_interface_reconnect(){
 	if [ -z ${err} ] || [ ${err} -eq 0 ] || [ "${mode}" = "3" ]; then
 		_connection_interface_getconfig "${state}"; result=${?}; [ ${result} -eq 3 ] && result="1" || result="0"
 		[ "${result}" = "1" ] && { _connection_interface_state "down" "${iface}" "${state3}" "${prefix}" || return ${?}; }
-		_connection_interface_disconnect "${iface}" "${result}" "${state}" "${prefix}" || return ${?}
+		_connection_interface_disconnect "${iface}" "${result}" "${state}" "${state3}" "${prefix}" || return ${?}
 		[ ${mode} -eq 0 ] || { _connection_interface_setaddr "${addr}" "${iface}" "${result}" "${state2}" "${state3}" || return ${?}; }
 		[ "${result}" = "1" ] && { _connection_interface_state "up" "${iface}" "${state3}" "${prefix}" || return ${?}; }
 		_connection_interface_connect "${ssid}" "${sec}" "${tries}" "${iface}" "${prefix}" || return ${?}
@@ -391,12 +392,13 @@ _connection_interface_getconfig(){
 
 
 _connection_interface_disconnect(){
-	local state iface managed prefix result err
+	local iface managed state state2 prefix result err
 	[ -z "${1}" ] && iface="wlan0" || iface="${1}"
 	[ -z "${2}" ] && managed="0" || managed="${2}"
 	[ -z "${3}" ] && state="./disconnect.tmp" || state="${3}"
 	[ -z "${4}" ] && state2="./setstate.tmp" || state2="${4}"
 	[ -z "${5}" ] && prefix="${PREFIX}/bin" || prefix="${5}"
+	#_print_verbose "_connection_interface_disconnect: passed arguments: $(declare -p iface managed state state2 prefix)."
 
 	if [ -x "${state}" ]; then
 		method=3
@@ -482,11 +484,12 @@ _connection_interface_disconnect(){
 
 
 _connection_interface_state(){
-	local state mode iface prefix result method err
+	local mode iface state prefix result method err
 	[ -z "${1}" ] && mode="up" || mode="${1}"
 	[ -z "${2}" ] && iface="wlan0" || iface="${2}"
 	[ -z "${3}" ] && state="./setstate.tmp" || state="${3}"
 	[ -z "${4}" ] && prefix="${PREFIX}/bin" || prefix="${4}"
+	#_print_verbose "_connection_interface_state: passed arguments: $(declare -p mode iface state prefix)."
 
 	# on some devices setting interface down
 	# could result in turning off the Wi-Fi
@@ -590,13 +593,14 @@ _connection_interface_reset()
 
 _connection_interface_setaddr(){
 	ret=0; PREV_ADDR="${PREV_ADDR:-0}"
-	local addr state iface managed prefix method result err err2
+	local addr iface managed state state2 prefix method result err err2
 	[ -z "${1}" ] && addr="--random" || addr="${1^^}"
 	[ -z "${2}" ] && iface="wlan0" || iface="${2}"
 	[ -z "${3}" ] && managed="0" || managed="${3}"
 	[ -z "${4}" ] && state="./setaddr.tmp" || state="${4}"
 	[ -z "${5}" ] && state2="./setstate.tmp" || state2="${5}"
 	[ -z "${6}" ] && prefix="${PREFIX}/bin" || prefix="${6}"
+	#_print_verbose "_connection_interface_setaddr: passed arguments: $(declare -p addr iface managed state state2 prefix)."
 
 	if [ -x "${state}" ] && [[ "${addr:0:2}" =~ (1|3|5|7|9|B|D|F) ]]; then
 		_print_verbose "_connection_interface_setaddr: warning interface does not allow setting address begins with odd chars: ${addr}"

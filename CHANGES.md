@@ -1,12 +1,11 @@
-# Version 1.0.7 changes:
-
-## Whats new
-
-- reconstructed `_connection_interface_state` in attempt to fix issue with buggy interfaces.
-- updated calls order in [connection-status.sh](https://github.com/spotter22/wireless-spotter/blob/main/src/modules/connection-status.sh) and [iface-tests.sh](https://github.com/spotter22/wireless-spotter/blob/main/tests/iface-tests.sh) caused by reconstructing `_connection_interface_state`.
+# Version 1.0.8 changes:
 
 ## Whats fixed
 
-- fixed an issue effected other devices caused by mishandling of buggy interfaces.
-- fixed typo on removing [macsposed-persist.sh](https://github.com/spotter22/wireless-spotter/blob/main/src/modules/macsposed-persist.sh) from bootstrap.
-- improved silent updater invoke location.
+- fixed critical typo were state file variables was not declared as local which is caused by previous release.
+
+
+## Release notes
+
+- Release v1.0.7 intodruced a critical issue which could cause destroying your `/usr/bin` directory
+ you must update immediately into v1.0.8 otherwise we are not responsible for any occurred damages.
