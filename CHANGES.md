@@ -1,11 +1,11 @@
-# Version 1.0.8 changes:
+# Version 1.0.10 changes:
 
 ## Whats fixed
 
-- fixed critical typo were state file variables was not declared as local which is caused by previous release.
+- bumping revision to fix update fetcher issues caused by previous rollback.
 
 
 ## Release notes
 
-- Release v1.0.7 intodruced a critical issue which could cause destroying your `/usr/bin` directory
- you must update immediately into v1.0.8 otherwise we are not responsible for any occurred damages.
+- Updating into this release should fix current update issues or other weird errors
+ you must update into `v1.0.10` as soon as possible.
